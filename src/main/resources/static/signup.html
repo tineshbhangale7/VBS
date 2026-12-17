@@ -175,7 +175,9 @@
 
                 <div class="form-group">
                     <label>Password</label>
-                    <input type="password" id="signupPassword" required>
+                    <input type="password" id="signupPassword" required
+                           pattern="(?=.*[A-Za-z])(?=.*[0-9])(?=.*[^A-Za-z0-9]).{8,}"
+                           title="Use at least 8 characters, including a letter, a number, and a special character">
                 </div>
 
                 <div class="form-group">
@@ -210,6 +212,19 @@
 
     signupForm.addEventListener("submit", (event) => {
         event.preventDefault();
+
+        const email = document.getElementById("signupEmail").value;
+        const password = document.getElementById("signupPassword").value;
+
+        if (!/^(?=.*[A-Za-z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,}$/.test(password)) {
+            showMessage(
+                "signupMessage",
+                "Use at least 8 characters, including a letter, a number, and a special character.",
+                "error"
+            );
+            return;
+        }
+
 
         const signupData = {
             name: document.getElementById("signupName").value,

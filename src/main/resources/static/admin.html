@@ -840,11 +840,15 @@
             </div>
             <div class="form-group">
                 <label for="addEmail">Email *</label>
-                <input type="email" id="addEmail" name="email" required placeholder="Enter email address">
+                <input type="email" id="addEmail" name="email" required
+                       pattern="(?=.*[0-9])[^@\s]+@[^@\s]+\.[^@\s]+"
+                       title="Enter a valid email with at least one number">
             </div>
             <div class="form-group">
                 <label for="addPassword">Password *</label>
-                <input type="password" id="addPassword" name="password" required placeholder="Enter password">
+                <input type="password" id="addPassword" name="password" required
+                       pattern="(?=.*[A-Za-z])(?=.*[0-9])(?=.*[^A-Za-z0-9]).{8,}"
+                       title="Use 8+ characters with a letter, number, and symbol">
             </div>
             <div class="form-group">
                 <label for="addBalance">Initial Balance *</label>
@@ -1199,9 +1203,11 @@
                 body: JSON.stringify(formData)
             });
 
-            if (!response.ok) {
-                const errorData = await response.text();
-                throw new Error(errorData || 'Failed to add user');
+            const result = (await response.text()).trim();
+
+            if (result !== 'Added Successfully') {
+                showMessage('adminMessage', result, 'error');
+                return;
             }
 
             showMessage('adminMessage', 'User added successfully!', 'success');

@@ -795,11 +795,42 @@
         if (e.target === transferModal) transferModal.classList.remove('show');
     });
 
+    const updateKey = document.getElementById('updateKey');
+    const updateValue = document.getElementById('updateValue');
+
+    function setUpdateValidation() {
+        updateValue.setCustomValidity('');
+        updateValue.removeAttribute('pattern');
+        updateValue.removeAttribute('title');
+
+        if (updateKey.value === 'password') {
+            updateValue.type = 'password';
+            updateValue.pattern = '(?=.*[A-Za-z])(?=.*[0-9])(?=.*[^A-Za-z0-9]).{8,}';
+            updateValue.title = 'Use 8+ characters with a letter, number, and symbol.';
+        } else if (updateKey.value === 'email') {
+            updateValue.type = 'email';
+            updateValue.pattern = '(?=.*[0-9])[^@\\s]+@[^@\\s]+\\.[^@\\s]+';
+            updateValue.title = 'Enter a valid email with at least one number.';
+        } else {
+            updateValue.type = 'text';
+        }
+    }
+
+    updateKey.addEventListener('change', setUpdateValidation);
+    setUpdateValidation();
+
     document.getElementById('updateForm').addEventListener('submit', async (e) => {
             e.preventDefault();
 
             const key = document.getElementById('updateKey').value;
             const value = document.getElementById('updateValue').value;
+
+        const updateValue = document.getElementById('updateValue');
+
+        if (!updateValue.checkValidity()) {
+            updateValue.reportValidity();
+            return;
+        }
 
             const updateData = {
                 id: parseInt(userId),

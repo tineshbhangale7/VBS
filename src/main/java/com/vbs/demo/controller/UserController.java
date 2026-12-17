@@ -30,7 +30,20 @@ public class UserController {
     @PostMapping("/register")
     public String register(@RequestBody User user)
     {
+        if (userRepo.findByUsername(user.getUsername()) != null) {
+            return "Username already exists";
+        }
+
+        if (userRepo.findByEmail(user.getEmail()) != null) {
+            return "Email already exists";
+        }
+
         userRepo.save(user);
+
+        History history = new History();
+        history.setDescription("User " + user.getUsername() + " registered");
+        historyRepo.save(history);
+
         return "Successfully Registered";
     }
 
@@ -93,12 +106,26 @@ public class UserController {
             return "Invalid Key";
         }
         userRepo.save(user);
+
+        History h1 = new History();
+        h1.setDescription("User " + user.getUsername() + " updated " + obj.getKey());
+        historyRepo.save(h1);
+
         return "Updated Successfully";
     }
 
     @PostMapping("/add/{adminId}")
     public String add(@RequestBody User user,@PathVariable int adminId)
     {
+
+        if (userRepo.findByUsername(user.getUsername()) != null) {
+            return "Username already exists";
+        }
+
+        if (userRepo.findByEmail(user.getEmail()) != null) {
+            return "Email already exists";
+        }
+
         History h1 = new History();
         h1.setDescription("Admin "+adminId+" Created User "+user.getUsername());
         historyRepo.save(h1);
