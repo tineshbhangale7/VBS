@@ -607,6 +607,7 @@
     let role = 'customer';
     let cachedTransactions = [];
     let checkingTransactions = false;
+    let recentDirectAlerts = [];
     function getUserIdFromURL() {
         const params = new URLSearchParams(window.location.search);
         userId = params.get('id');
@@ -697,7 +698,7 @@
                     showMessage('dashMessage', 'Withdrawal successful!', 'success');
                     closeWithdrawModal();
                     loadDashboard();
-                    await checkForNewTransactions();
+                    sendTransactionAlert('Withdrawal successful', 'Withdrawal of Rs ' + withdrawData.amount.toFixed(2) + ' completed.', 'debit', withdrawData.amount, true);
                 } else {
                     showMessage('dashMessage', result || 'Withdrawal failed', 'error');
                 }
@@ -738,7 +739,7 @@
                     showMessage('dashMessage', 'Deposit successful!', 'success');
                     closeDepositModal();
                     loadDashboard();
-                    await checkForNewTransactions();
+                    sendTransactionAlert('Deposit successful', 'Deposit of Rs ' + depositData.amount.toFixed(2) + ' completed.', 'credit', depositData.amount, true);
                 } else {
                     showMessage('dashMessage', result || 'Deposit failed', 'error');
                 }
@@ -777,7 +778,7 @@
                     showMessage('dashMessage', 'Transfer successful!', 'success');
                     closeTransferModal();
                     loadDashboard();
-                    await checkForNewTransactions();
+                    sendTransactionAlert('Transfer successful', 'Transfer of Rs ' + transferData.amount.toFixed(2) + ' sent to ' + transferData.username + '.', 'debit', transferData.amount, true);
                 } else {
                     showMessage('dashMessage', result || 'Transfer failed', 'error');
                 }
@@ -845,6 +846,19 @@
         const rows = await response.json();
         cachedTransactions = Array.isArray(rows) ? rows : [];
         return cachedTransactions;
+    }
+
+
+    function sendTransactionAlert(title, message, kind, amount, direct = false) {
+        if (localStorage.getItem(alertPreferenceKey()) !== 'true') return;
+        if (direct) {
+            recentDirectAlerts.push({ kind, amount: Number(amount), expiresAt: Date.now() + 30000 });
+        }
+        if ('Notification' in window && Notification.permission === 'granted') {
+            new Notification(title, { body: message });
+        } else {
+            showMessage('dashMessage', message, kind === 'credit' ? 'success' : 'error');
+        }
     }
 
     function transactionKind(transaction) {
@@ -927,8 +941,13 @@
                 if (kind === 'other') return;
                 const title = kind === 'credit' ? 'Money received' : 'Money sent';
                 const message = `${item.description} · ₹${Number(item.amount || 0).toFixed(2)}`;
-                if ('Notification' in window && Notification.permission === 'granted') new Notification(title, { body: message });
-                else showMessage('dashMessage', message, kind === 'credit' ? 'success' : 'error');
+                const directIndex = recentDirectAlerts.findIndex((alert) => alert.expiresAt > Date.now()
+                    && alert.kind === kind && Math.abs(alert.amount - Number(item.amount)) < 0.005);
+                if (directIndex >= 0) {
+                    recentDirectAlerts.splice(directIndex, 1);
+                    return;
+                }
+                sendTransactionAlert(title, message, kind, item.amount);
             });
             if (newestId > previousId) localStorage.setItem(lastKey, String(newestId));
         } catch (error) {
