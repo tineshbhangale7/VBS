@@ -74,6 +74,26 @@
             border-radius:12px
         }
 
+        .passbook-controls{
+            display:grid;
+            grid-template-columns:minmax(220px,1fr) 190px 170px;
+            gap:12px;
+            margin-bottom:22px
+        }
+
+        .passbook-search{display:flex;gap:10px}
+        .passbook-controls input,.passbook-controls select{
+            width:100%;min-width:0;padding:13px 15px;border:2px solid #e0e0e0;
+            border-radius:9px;background:#fff;font:inherit;color:#333
+        }
+        .passbook-controls input:focus,.passbook-controls select:focus{outline:none;border-color:#667eea}
+        .passbook-search button{
+            padding:0 18px;border:0;border-radius:9px;background:linear-gradient(135deg,#667eea,#764ba2);
+            color:#fff;font-weight:700;cursor:pointer;white-space:nowrap
+        }
+        .passbook-search button:hover{filter:brightness(1.06)}
+        .no-transactions{text-align:center;color:#777;padding:24px}
+
         .transactions-list{display:flex;flex-direction:column;gap:10px}
 
         .transaction-item{
@@ -153,6 +173,11 @@
 
         .message{display:none;margin-bottom:20px}
         .message.show{display:block}
+
+        @media(max-width:700px){
+            .passbook-controls{grid-template-columns:1fr}
+            .passbook-search{width:100%}
+        }
     </style>
 </head>
 
@@ -180,6 +205,22 @@
         </div>
 
         <div class="transactions-section">
+            <div class="passbook-controls">
+                <form id="passbookSearchForm" class="passbook-search" onsubmit="searchPassbook(event)">
+                    <input id="passbookSearch" type="search" placeholder="Search description, amount, or date..." aria-label="Search transactions">
+                    <button type="submit">🔍 Search</button>
+                </form>
+                <select id="sortBy" aria-label="Sort transactions by" onchange="applyPassbookSort()">
+                    <option value="date">Sort by Date</option>
+                    <option value="amount">Sort by Amount</option>
+                    <option value="type">Sort by Type</option>
+                    <option value="id">Sort by Transaction ID</option>
+                </select>
+                <select id="sortOrder" aria-label="Sort order" onchange="applyPassbookSort()">
+                    <option value="asc">Ascending ↑</option>
+                    <option value="desc" selected>Descending ↓</option>
+                </select>
+            </div>
             <div id="transactionsList" class="transactions-list"></div>
             <div id="paginationControls" class="pagination"></div>
         </div>
@@ -193,6 +234,7 @@
     let transactions = [];
     let currentPage = 1;
     const itemsPerPage = 10;
+    let searchTerm = '';
 
     function getUserIdFromURL(){
         const p = new URLSearchParams(window.location.search);
@@ -222,10 +264,37 @@
     function render(){
         const list = document.getElementById('transactionsList');
         const pag = document.getElementById('paginationControls');
-
-        const sorted=[...transactions].sort((a,b)=>new Date(b.date)-new Date(a.date));
+        const sortBy = document.getElementById('sortBy').value;
+        const direction = document.getElementById('sortOrder').value === 'asc' ? 1 : -1;
+        const filtered = transactions.filter((t) => {
+            const searchable = [t.id, t.description, t.amount, t.currBalance,
+                t.date ? new Date(t.date).toLocaleString('en-IN') : '', getType(t.description)]
+                .join(' ').toLowerCase();
+            return searchable.includes(searchTerm);
+        });
+        const sorted=filtered.sort((a,b)=>{
+            let first, second;
+            if (sortBy === 'amount') {
+                first = Number(a.amount) || 0; second = Number(b.amount) || 0;
+            } else if (sortBy === 'type') {
+                first = getType(a.description); second = getType(b.description);
+            } else if (sortBy === 'id') {
+                first = Number(a.id) || 0; second = Number(b.id) || 0;
+            } else {
+                first = new Date(a.date).getTime() || 0; second = new Date(b.date).getTime() || 0;
+            }
+            if (first < second) return -1 * direction;
+            if (first > second) return direction;
+            return (Number(b.id) - Number(a.id)) * direction;
+        });
         const totalPages=Math.ceil(sorted.length/itemsPerPage);
         const slice=sorted.slice((currentPage-1)*itemsPerPage,currentPage*itemsPerPage);
+
+        if (slice.length === 0) {
+            list.innerHTML = '<p class="no-transactions">No matching transactions found.</p>';
+            pag.innerHTML = '';
+            return;
+        }
 
         list.innerHTML=slice.map(t=>{
             const type = getType(t.description);
@@ -257,6 +326,18 @@
         for(let i=1;i<=totalPages;i++){
             pag.innerHTML+=`<button class="${i===currentPage?'active':''}" onclick="go(${i})">${i}</button>`;
         }
+    }
+
+    function searchPassbook(event){
+        event.preventDefault();
+        searchTerm = document.getElementById('passbookSearch').value.trim().toLowerCase();
+        currentPage = 1;
+        render();
+    }
+
+    function applyPassbookSort(){
+        currentPage = 1;
+        render();
     }
 
     function go(p){currentPage=p;render()}

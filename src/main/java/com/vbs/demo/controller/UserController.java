@@ -1,6 +1,7 @@
 package com.vbs.demo.controller;
 
 import com.vbs.demo.dto.DisplayDto;
+import com.vbs.demo.dto.FreezeRequest;
 import com.vbs.demo.dto.LoginDto;
 import com.vbs.demo.dto.UpdateDto;
 import com.vbs.demo.models.History;
@@ -41,7 +42,7 @@ public class UserController {
         userRepo.save(user);
 
         History history = new History();
-        history.setDescription("User " + user.getUsername() + " registered");
+        history.setDescription("User " + user.getUsername() + " (ID: " + user.getId() + ") registered");
         historyRepo.save(history);
 
         return "Successfully Registered";
@@ -55,6 +56,10 @@ public class UserController {
         if (user==null)
         {
             return "User not found";
+        }
+        if (user.isFrozen())
+        {
+            return "Account is frozen. Contact the administrator.";
         }
         if (!u.getPassword().equals(user.getPassword()))
         {
@@ -108,7 +113,7 @@ public class UserController {
         userRepo.save(user);
 
         History h1 = new History();
-        h1.setDescription("User " + user.getUsername() + " updated " + obj.getKey());
+        h1.setDescription("User " + user.getUsername() + " (ID: " + user.getId() + ") updated " + obj.getKey());
         historyRepo.save(h1);
 
         return "Updated Successfully";
@@ -126,11 +131,12 @@ public class UserController {
             return "Email already exists";
         }
 
-        History h1 = new History();
-        h1.setDescription("Admin "+adminId+" Created User "+user.getUsername());
-        historyRepo.save(h1);
-
         userRepo.save(user);
+
+        History h1 = new History();
+        h1.setDescription("Admin " + getAdminUsername(adminId) + " (ID: " + adminId + ") created user "
+                + user.getUsername() + " (ID: " + user.getId() + ")");
+        historyRepo.save(h1);
 
         if(user.getBalance()>0)
         {
@@ -167,6 +173,26 @@ public class UserController {
         return userRepo.findByUsernameContainingIgnoreCaseAndRole(keyword,"customer");
     }
 
+    @PutMapping("/users/{id}/freeze")
+    public String setAccountFrozen(@PathVariable int id, @RequestBody FreezeRequest request)
+    {
+        User user = userRepo.findById(id)
+                .orElseThrow(() -> new RuntimeException("User not found"));
+        if (!user.getRole().equalsIgnoreCase("customer")) {
+            return "Only customer accounts can be frozen";
+        }
+
+        user.setFrozen(request.isFrozen());
+        userRepo.save(user);
+
+        History history = new History();
+        history.setDescription("Admin " + getAdminUsername(request.getAdminId()) + " (ID: " + request.getAdminId()
+                + ") " + (request.isFrozen() ? "froze" : "unfroze") + " user "
+                + user.getUsername() + " (ID: " + user.getId() + ")");
+        historyRepo.save(history);
+        return request.isFrozen() ? "Account frozen" : "Account unfrozen";
+    }
+
     @DeleteMapping("delete-user/{userId}/admin/{adminId}")
     public String delete(@PathVariable int userId,@PathVariable int adminId)
     {
@@ -176,13 +202,22 @@ public class UserController {
         {
             return "Please empty account to delete";
         }
+        String adminUsername = getAdminUsername(adminId);
         userRepo.delete(user);
-
         History h1 = new History();
-        h1.setDescription("Admin "+adminId+" Deleted User "+user.getUsername());
+        h1.setDescription("Admin " + adminUsername + " (ID: " + adminId + ") deleted user "
+                + user.getUsername() + " (ID: " + user.getId() + ")");
         historyRepo.save(h1);
 
         return "User Deleted Successfully";
+    }
+
+    String getAdminUsername(int adminId) {
+        User admin = userRepo.findById(adminId).orElse(null);
+        if (admin == null || !admin.getRole().equalsIgnoreCase("admin")) {
+            return "Unknown admin";
+        }
+        return admin.getUsername();
     }
 
 }

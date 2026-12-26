@@ -139,6 +139,39 @@
             margin-bottom: 15px;
         }
 
+        .history-controls {
+            display: grid;
+            grid-template-columns: minmax(220px, 1fr) 220px 190px;
+            gap: 14px;
+            margin-bottom: 24px;
+        }
+
+        .history-search { display: flex; gap: 12px; }
+        .history-controls input,
+        .history-controls select {
+            width: 100%;
+            min-width: 0;
+            padding: 13px 16px;
+            border: 2px solid #dedede;
+            border-radius: 10px;
+            background: #fff;
+            color: #333;
+            font: inherit;
+        }
+        .history-controls input:focus,
+        .history-controls select:focus { outline: none; border-color: #667eea; }
+        .history-search button {
+            padding: 0 20px;
+            border: 0;
+            border-radius: 10px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: #fff;
+            font-weight: 600;
+            cursor: pointer;
+            white-space: nowrap;
+        }
+        .history-search button:hover { filter: brightness(1.06); }
+
         @media (max-width: 768px) {
             .header {
                 flex-direction: column;
@@ -163,6 +196,8 @@
             .table-wrapper {
                 padding: 10px;
             }
+
+            .history-controls { grid-template-columns: 1fr; }
         }
     </style>
 </head>
@@ -176,6 +211,21 @@
     </div>
     <div class="content">
         <div id="historyMessage" class="history-empty" style="display:none"></div>
+        <div class="history-controls">
+            <form id="historySearchForm" class="history-search" onsubmit="searchHistories(event)">
+                <input id="historySearch" type="search" placeholder="Search ID, description, or date..." aria-label="Search history">
+                <button type="submit">🔍 Search</button>
+            </form>
+            <select id="historySortBy" aria-label="Sort history by" onchange="applyHistorySort()">
+                <option value="id">Sort by ID</option>
+                <option value="description">Sort by Description</option>
+                <option value="date">Sort by Date</option>
+            </select>
+            <select id="historySortOrder" aria-label="Sort order" onchange="applyHistorySort()">
+                <option value="asc" selected>Ascending ↑</option>
+                <option value="desc">Descending ↓</option>
+            </select>
+        </div>
         <div class="table-wrapper">
             <table class="history-table" id="historyTable">
                 <thead>
@@ -198,6 +248,8 @@
 <script>
     const API_URL = 'http://localhost:8081';
     let userId = null;
+    let historyRecords = [];
+    let historySearchTerm = '';
 
     function getUserIdFromURL() {
         const params = new URLSearchParams(window.location.search);
@@ -217,8 +269,8 @@
         try {
             const res = await fetch(`${API_URL}/histories`);
             if (!res.ok) throw new Error('Failed to load histories');
-            const histories = await res.json();
-            renderHistories(histories);
+            historyRecords = await res.json();
+            renderHistories();
         } catch (err) {
             console.error(err);
             const body = document.getElementById('historyBody');
@@ -226,10 +278,34 @@
         }
     }
 
-    function renderHistories(list) {
+    function renderHistories() {
         const body = document.getElementById('historyBody');
-        if (!list || list.length === 0) {
-            body.innerHTML = `<tr><td colspan="3" class="history-empty">No history records found.</td></tr>`;
+        const sortBy = document.getElementById('historySortBy').value;
+        const direction = document.getElementById('historySortOrder').value === 'asc' ? 1 : -1;
+        const list = historyRecords.filter((history) => {
+            const searchable = [history.id, history.description, formatDate(history.date)]
+                .join(' ').toLowerCase();
+            return searchable.includes(historySearchTerm);
+        }).sort((a, b) => {
+            let first;
+            let second;
+            if (sortBy === 'description') {
+                first = String(a.description || '').toLowerCase();
+                second = String(b.description || '').toLowerCase();
+            } else if (sortBy === 'date') {
+                first = new Date(a.date).getTime() || 0;
+                second = new Date(b.date).getTime() || 0;
+            } else {
+                first = Number(a.id) || 0;
+                second = Number(b.id) || 0;
+            }
+            if (first < second) return -1 * direction;
+            if (first > second) return direction;
+            return (Number(a.id) - Number(b.id)) * direction;
+        });
+
+        if (list.length === 0) {
+            body.innerHTML = `<tr><td colspan="3" class="history-empty">No matching history records found.</td></tr>`;
             return;
         }
 
@@ -240,6 +316,16 @@
                 <td class="date">${formatDate(h.date)}</td>
             </tr>
         `).join('');
+    }
+
+    function searchHistories(event) {
+        event.preventDefault();
+        historySearchTerm = document.getElementById('historySearch').value.trim().toLowerCase();
+        renderHistories();
+    }
+
+    function applyHistorySort() {
+        renderHistories();
     }
 
     function formatDate(d) {

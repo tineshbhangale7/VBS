@@ -267,16 +267,21 @@
             font-size: 14px;
         }
 
-        .form-group input {
+        .form-group input,
+        .form-group select,
+        .form-group textarea {
             width: 100%;
             padding: 12px 15px;
             border: 2px solid #e0e0e0;
             border-radius: 8px;
             font-size: 14px;
             transition: border-color 0.3s;
+            font-family: inherit;
         }
 
-        .form-group input:focus {
+        .form-group input:focus,
+        .form-group select:focus,
+        .form-group textarea:focus {
             outline: none;
             border-color: #667eea;
         }
@@ -475,6 +480,31 @@
                 Update Profile
             </button>
 
+            <button class="btn btn-action btn-withdraw"
+                    onclick="showMonthlySummary()">
+                Monthly Summary
+            </button>
+
+            <button class="btn btn-action btn-deposit"
+                    onclick="showTransactionAlerts()">
+                Transaction Alerts
+            </button>
+
+            <button class="btn btn-action btn-transfer"
+                    onclick="openSavingsGoal()">
+                Savings Goal
+            </button>
+
+            <button class="btn btn-action btn-passbook"
+                    onclick="reportTransaction()">
+                Report a Transaction
+            </button>
+
+            <button class="btn btn-action btn-passbook"
+                    onclick="downloadStatement()">
+                Download Statement
+            </button>
+
 
         </div>
     </div>
@@ -559,11 +589,23 @@
     </div>
 </div>
 
+<div id="featureModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="featureTitle">
+    <div class="modal-content">
+        <div class="modal-header" id="featureTitle">Account feature</div>
+        <div id="featureBody"></div>
+        <div class="modal-buttons" style="margin-top:20px">
+            <button type="button" class="btn-modal btn-cancel" onclick="closeFeatureModal()">Close</button>
+            <button type="button" class="btn-modal btn-submit" id="featureSave" hidden>Save</button>
+        </div>
+    </div>
+</div>
+
 
 <script>
     const API_URL = 'http://localhost:8081';
     let userId = null;
     let role = 'customer';
+    let cachedTransactions = [];
     function getUserIdFromURL() {
         const params = new URLSearchParams(window.location.search);
         userId = params.get('id');
@@ -587,8 +629,9 @@
             }
 
             if (document.getElementById('balance')) {
+                window.currentBalance = Number(data.balance || 0);
                 document.getElementById('balance').textContent =
-                    data.balance.toFixed(2);
+                    window.currentBalance.toFixed(2);
             }
         } catch {
             showMessage('dashMessage', 'Failed to load dashboard', 'error');
@@ -778,10 +821,244 @@
             `passbook.html?id=${userId}&role=${encodeURIComponent(role)}`;
     }
 
+    function openFeatureModal(title, bodyHtml, saveHandler = null, saveLabel = 'Save') {
+        document.getElementById('featureTitle').textContent = title;
+        document.getElementById('featureBody').innerHTML = bodyHtml;
+        const saveButton = document.getElementById('featureSave');
+        saveButton.hidden = !saveHandler;
+        saveButton.textContent = saveLabel;
+        saveButton.onclick = saveHandler;
+        document.getElementById('featureModal').classList.add('show');
+    }
+
+    function closeFeatureModal() {
+        document.getElementById('featureModal').classList.remove('show');
+    }
+
+    async function getTransactions() {
+        const response = await fetch(`${API_URL}/passbook/${userId}`);
+        if (!response.ok) throw new Error('Could not load account transactions.');
+        const rows = await response.json();
+        cachedTransactions = Array.isArray(rows) ? rows : [];
+        return cachedTransactions;
+    }
+
+    function transactionKind(transaction) {
+        const description = String(transaction.description || '').toLowerCase();
+        if (description.includes('deposit') || description.includes('received')) return 'credit';
+        if (description.includes('withdraw') || description.includes('sent')) return 'debit';
+        return 'other';
+    }
+
+    async function showMonthlySummary() {
+        try {
+            const transactions = await getTransactions();
+            const now = new Date();
+            const currentMonth = now.getMonth();
+            const currentYear = now.getFullYear();
+            const thisMonth = transactions.filter((item) => {
+                const date = new Date(item.date);
+                return !Number.isNaN(date.getTime()) && date.getMonth() === currentMonth && date.getFullYear() === currentYear;
+            });
+            const totals = thisMonth.reduce((sum, item) => {
+                const kind = transactionKind(item);
+                const amount = Number(item.amount) || 0;
+                if (kind === 'credit') sum.deposits += amount;
+                if (kind === 'debit') sum.spending += amount;
+                return sum;
+            }, { deposits: 0, spending: 0 });
+            const max = Math.max(totals.deposits, totals.spending, 1);
+            const monthLabel = now.toLocaleString(undefined, { month: 'long', year: 'numeric' });
+            openFeatureModal(`Monthly Summary · ${monthLabel}`, `
+                <p style="color:#666;margin-bottom:18px">Your account activity this month</p>
+                <p><strong>Deposits and received transfers:</strong> ₹${totals.deposits.toFixed(2)}</p>
+                <div style="height:12px;background:#eef0f5;border-radius:8px;margin:8px 0 18px;overflow:hidden"><div style="height:100%;width:${Math.round(totals.deposits / max * 100)}%;background:#24c991"></div></div>
+                <p><strong>Withdrawals and sent transfers:</strong> ₹${totals.spending.toFixed(2)}</p>
+                <div style="height:12px;background:#eef0f5;border-radius:8px;margin:8px 0 18px;overflow:hidden"><div style="height:100%;width:${Math.round(totals.spending / max * 100)}%;background:#f5576c"></div></div>
+                <p><strong>Transactions:</strong> ${thisMonth.length}</p>`);
+        } catch (error) {
+            showMessage('dashMessage', error.message || 'Could not load monthly summary.', 'error');
+        }
+    }
+
+    function alertPreferenceKey() { return `vbsAlerts_${userId}`; }
+
+    function showTransactionAlerts() {
+        const enabled = localStorage.getItem(alertPreferenceKey()) === 'true';
+        openFeatureModal('Transaction Alerts', `
+            <p style="color:#666;margin-bottom:16px">Get a browser notification when a new deposit, withdrawal, or transfer appears while this dashboard is open.</p>
+            <label style="display:flex;align-items:center;gap:10px;font-weight:600"><input id="alertsEnabled" type="checkbox" ${enabled ? 'checked' : ''}> Enable transaction alerts</label>
+            <p style="font-size:12px;color:#7b8494;margin-top:12px">Browser notifications must be allowed. Alerts are checked while this dashboard is open.</p>`, async () => {
+                const turnOn = document.getElementById('alertsEnabled').checked;
+                if (turnOn && 'Notification' in window && Notification.permission === 'default') {
+                    await Notification.requestPermission();
+                }
+                const allowed = !turnOn || !('Notification' in window) || Notification.permission === 'granted';
+                if (!allowed) {
+                    showMessage('dashMessage', 'Allow notifications in your browser to enable alerts.', 'error');
+                    return;
+                }
+                localStorage.setItem(alertPreferenceKey(), String(turnOn));
+                closeFeatureModal();
+                showMessage('dashMessage', turnOn ? 'Transaction alerts enabled.' : 'Transaction alerts turned off.', turnOn ? 'success' : 'error');
+                if (turnOn) checkForNewTransactions(true);
+            });
+    }
+
+    async function checkForNewTransactions(seedOnly = false) {
+        if (localStorage.getItem(alertPreferenceKey()) !== 'true' || !userId) return;
+        try {
+            const transactions = await getTransactions();
+            const newestId = transactions.reduce((max, item) => Math.max(max, Number(item.id) || 0), 0);
+            const lastKey = `vbsLastTransaction_${userId}`;
+            const previousId = Number(localStorage.getItem(lastKey) || 0);
+            if (!previousId || seedOnly) {
+                localStorage.setItem(lastKey, String(newestId));
+                return;
+            }
+            const fresh = transactions.filter((item) => Number(item.id) > previousId);
+            fresh.forEach((item) => {
+                const kind = transactionKind(item);
+                if (kind === 'other') return;
+                const title = kind === 'credit' ? 'Money received' : 'Money sent';
+                const message = `${item.description} · ₹${Number(item.amount || 0).toFixed(2)}`;
+                if ('Notification' in window && Notification.permission === 'granted') new Notification(title, { body: message });
+                else showMessage('dashMessage', message, kind === 'credit' ? 'success' : 'error');
+            });
+            if (newestId > previousId) localStorage.setItem(lastKey, String(newestId));
+        } catch (error) {
+            console.warn('Transaction alert check failed', error);
+        }
+    }
+
+    function savingsGoalKey() { return `vbsSavingsGoal_${userId}`; }
+
+    function openSavingsGoal() {
+        const saved = Number(localStorage.getItem(savingsGoalKey()) || 0);
+        const balance = Number(window.currentBalance || 0);
+        const progress = saved > 0 ? Math.min(100, Math.round(balance / saved * 100)) : 0;
+        openFeatureModal('Savings Goal', `
+            <p style="color:#666;margin-bottom:14px">Set a target and track it against your current account balance.</p>
+            <div class="form-group"><label for="goalAmount">Target amount (₹)</label><input id="goalAmount" type="number" min="1" step="0.01" value="${saved || ''}" placeholder="For example, 10000"></div>
+            ${saved ? `<p>Current balance progress: ₹${balance.toFixed(2)} of ₹${saved.toFixed(2)} (${progress}%)</p><div style="height:12px;background:#eef0f5;border-radius:8px;margin-top:8px;overflow:hidden"><div style="height:100%;width:${progress}%;background:#32d99a"></div></div>` : '<p style="font-size:13px;color:#7b8494">Your current balance is used to show goal progress.</p>'}`, () => {
+                const target = Number(document.getElementById('goalAmount').value);
+                if (!Number.isFinite(target) || target <= 0) {
+                    document.getElementById('goalAmount').reportValidity();
+                    return;
+                }
+                localStorage.setItem(savingsGoalKey(), String(target));
+                closeFeatureModal();
+                showMessage('dashMessage', 'Savings goal saved.', 'success');
+            });
+    }
+
+    async function reportTransaction() {
+        try {
+            const transactions = await getTransactions();
+            const options = transactions.slice().reverse().map((item) => `<option value="${Number(item.id)}">#${Number(item.id)} · ${String(item.description || 'Transaction').replace(/[&<>"']/g, '')} · ₹${Number(item.amount || 0).toFixed(2)}</option>`).join('');
+            if (!options) {
+                showMessage('dashMessage', 'There are no transactions to report yet.', 'error');
+                return;
+            }
+            openFeatureModal('Report a Transaction', `
+                <p style="color:#666;margin-bottom:14px">Select the transaction and tell us why it looks unfamiliar.</p>
+                <div class="form-group"><label for="reportTransactionId">Transaction</label><select id="reportTransactionId" required>${options}</select></div>
+                <div class="form-group"><label for="reportReason">Reason</label><textarea id="reportReason" rows="4" maxlength="500" required placeholder="Describe what you noticed"></textarea></div>`, async () => {
+                    const transactionId = Number(document.getElementById('reportTransactionId').value);
+                    const reason = document.getElementById('reportReason').value.trim();
+                    if (!reason) {
+                        document.getElementById('reportReason').reportValidity();
+                        return;
+                    }
+                    try {
+                        const response = await fetch(`${API_URL}/reports`, {
+                            method: 'POST', headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ userId: Number(userId), transactionId, reason })
+                        });
+                        const result = await response.text();
+                        if (!response.ok) throw new Error(result || 'Report could not be submitted.');
+                        closeFeatureModal();
+                        showMessage('dashMessage', result || 'Transaction report submitted.', 'success');
+                    } catch (error) {
+                        showMessage('dashMessage', error.message || 'Could not submit report.', 'error');
+                    }
+                }, 'Submit report');
+        } catch (error) {
+            showMessage('dashMessage', error.message || 'Could not load transactions.', 'error');
+        }
+    }
+
+    async function downloadStatement() {
+        openFeatureModal('Download Statement', `
+            <p style="color:#666;margin-bottom:16px">Choose the statement format you want.</p>
+            <div style="display:flex;gap:10px;flex-wrap:wrap">
+                <button type="button" class="btn-modal btn-submit" onclick="downloadStatementCsv()">Download CSV</button>
+                <button type="button" class="btn-modal btn-submit" onclick="downloadStatementPdf()">Save as PDF</button>
+            </div>
+            <p style="font-size:12px;color:#7b8494;margin-top:12px">For PDF, choose “Save as PDF” in the print dialog.</p>`);
+    }
+
+    async function downloadStatementCsv() {
+        try {
+            const transactions = await getTransactions();
+            const columns = ['Transaction ID', 'Date', 'Description', 'Amount (INR)', 'Balance After (INR)'];
+            const csvCell = (value) => `"${String(value ?? '').replace(/"/g, '""')}"`;
+            const rows = transactions.map((item) => [item.id, item.date ? new Date(item.date).toLocaleString() : '', item.description, Number(item.amount || 0).toFixed(2), Number(item.currBalance || 0).toFixed(2)]);
+            const csv = [columns, ...rows].map((row) => row.map(csvCell).join(',')).join('\r\n');
+            const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8' });
+            const link = document.createElement('a');
+            link.href = URL.createObjectURL(blob);
+            link.download = `VBS_statement_${userId}_${new Date().toISOString().slice(0, 10)}.csv`;
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+            URL.revokeObjectURL(link.href);
+            closeFeatureModal();
+            showMessage('dashMessage', 'Statement downloaded as CSV.', 'success');
+        } catch (error) {
+            showMessage('dashMessage', error.message || 'Could not download statement.', 'error');
+        }
+    }
+
+    async function downloadStatementPdf() {
+        const printWindow = window.open('', '_blank');
+        if (!printWindow) {
+            showMessage('dashMessage', 'Allow pop-ups to create the PDF statement.', 'error');
+            return;
+        }
+
+        try {
+            const transactions = await getTransactions();
+            const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({
+                '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+            })[char]);
+            const rows = transactions.map((item) => `<tr>
+                <td>${escapeHtml(item.id)}</td>
+                <td>${escapeHtml(item.date ? new Date(item.date).toLocaleString() : '')}</td>
+                <td>${escapeHtml(item.description)}</td>
+                <td>₹${Number(item.amount || 0).toFixed(2)}</td>
+                <td>₹${Number(item.currBalance || 0).toFixed(2)}</td>
+            </tr>`).join('');
+            printWindow.document.open();
+            printWindow.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>VBS Account Statement</title>
+                <style>body{font:14px Arial,sans-serif;color:#202b3c;padding:28px}h1{margin:0 0 6px;color:#5149a3}p{color:#667085;margin:4px 0 20px}table{width:100%;border-collapse:collapse}th,td{border:1px solid #d9deea;padding:9px;text-align:left}th{background:#f0f2fa;color:#303b53}@media print{body{padding:0}tr{break-inside:avoid}}</style>
+                </head><body><h1>Virtual Banking System</h1><p>Account statement · Customer ID ${escapeHtml(userId)} · Generated ${escapeHtml(new Date().toLocaleString())}</p>
+                <table><thead><tr><th>Transaction ID</th><th>Date</th><th>Description</th><th>Amount</th><th>Balance after</th></tr></thead><tbody>${rows || '<tr><td colspan="5">No transactions found</td></tr>'}</tbody></table></body></html>`);
+            printWindow.document.close();
+            closeFeatureModal();
+            setTimeout(() => printWindow.print(), 300);
+        } catch (error) {
+            printWindow.close();
+            showMessage('dashMessage', error.message || 'Could not create PDF statement.', 'error');
+        }
+    }
+
 
    window.addEventListener('DOMContentLoaded', () => {
     validateUserAccess();
     loadDashboard();
+    checkForNewTransactions(true);
+    setInterval(checkForNewTransactions, 5000);
 });
 
 
@@ -789,10 +1066,47 @@
         const withdrawModal = document.getElementById('withdrawModal');
         const depositModal = document.getElementById('depositModal');
         const transferModal = document.getElementById('transferModal');
+        const featureModal = document.getElementById('featureModal');
 
         if (e.target === withdrawModal) withdrawModal.classList.remove('show');
         if (e.target === depositModal) depositModal.classList.remove('show');
         if (e.target === transferModal) transferModal.classList.remove('show');
+        if (e.target === featureModal) featureModal.classList.remove('show');
+    });
+
+    document.addEventListener('keydown', (event) => {
+        const openModals = document.querySelectorAll('.modal.show');
+
+        if (event.key === 'Escape' && openModals.length > 0) {
+            event.preventDefault();
+            openModals.forEach((modal) => {
+                modal.classList.remove('show');
+                const form = modal.querySelector('form');
+                if (form) form.reset();
+            });
+            return;
+        }
+
+        if (event.key !== 'Enter' || event.target.tagName === 'TEXTAREA'
+                || event.target.tagName === 'BUTTON') return;
+
+        const activeModal = document.querySelector('.modal.show');
+        if (!activeModal) return;
+
+        if (activeModal.id === 'featureModal') {
+            const saveButton = document.getElementById('featureSave');
+            if (!saveButton.hidden) {
+                event.preventDefault();
+                saveButton.click();
+            }
+            return;
+        }
+
+        const form = activeModal.querySelector('form');
+        if (form && (event.target.tagName === 'INPUT' || event.target.tagName === 'SELECT')) {
+            event.preventDefault();
+            form.requestSubmit();
+        }
     });
 
     const updateKey = document.getElementById('updateKey');
@@ -862,3 +1176,6 @@
 
 </body>
 </html>
+
+
+

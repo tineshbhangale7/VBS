@@ -26,6 +26,7 @@ public class TransactionController {
     {
         User user = userRepo.findById(obj.getId())
                 .orElseThrow(()->new RuntimeException("not found"));
+        if (user.isFrozen()) return "Account is frozen. Contact the administrator.";
         double newBalance = user.getBalance() + obj.getAmount();
         user.setBalance(newBalance);
         userRepo.save(user);
@@ -44,6 +45,7 @@ public class TransactionController {
     {
         User user = userRepo.findById(obj.getId())
                 .orElseThrow(()->new RuntimeException("not found"));
+        if (user.isFrozen()) return "Account is frozen. Contact the administrator.";
         double newBalance = user.getBalance() - obj.getAmount();
         if(newBalance<0)
         {
@@ -66,9 +68,11 @@ public class TransactionController {
     {
         User sender = userRepo.findById(obj.getId())
                 .orElseThrow(()->new RuntimeException("Not found"));
+        if (sender.isFrozen()) return "Sender account is frozen";
         User rec = userRepo.findByUsername(obj.getUsername());
 
         if(rec==null) return "Username Not Found";
+        if(rec.isFrozen()) return "Recipient account is frozen";
         if(sender.getId()==rec.getId()) return "Self Transaction Not allowed";
         if(obj.getAmount()<1) return "Invalid Amount";
 

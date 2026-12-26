@@ -91,6 +91,26 @@
             font-size: 24px;
         }
 
+        .admin-tools {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 12px;
+            margin: -10px 0 28px;
+        }
+
+        .admin-tool-btn {
+            padding: 12px 18px;
+            border: 0;
+            border-radius: 9px;
+            color: #fff;
+            font-weight: 700;
+            cursor: pointer;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            transition: transform .2s, box-shadow .2s;
+        }
+
+        .admin-tool-btn:hover { transform: translateY(-2px); box-shadow: 0 5px 14px rgba(82, 76, 170, .25); }
+
         .stats-grid {
             display: grid;
             grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
@@ -290,7 +310,9 @@
 
         .action-buttons {
             display: flex;
+            flex-wrap: wrap;
             gap: 8px;
+            min-width: 250px;
         }
 
         .btn-action {
@@ -322,6 +344,22 @@
             background: #f5576c;
             color: white;
         }
+
+        .btn-transactions { background: #e5edff; color: #4f63bd; }
+        .btn-transactions:hover { background: #667eea; color: white; }
+        .btn-freeze { background: #fff0d7; color: #a65b00; }
+        .btn-freeze:hover { background: #e89a27; color: white; }
+        .btn-unfreeze { background: #d9f5e8; color: #16835d; }
+        .btn-unfreeze:hover { background: #27ae78; color: white; }
+        .account-frozen { color: #c24152; font-weight: 700; }
+
+        .admin-feature-modal .modal-content { max-width: 900px; width: min(900px, 94vw); max-height: 88vh; overflow-y: auto; }
+        .report-card { background: #f8f9fc; border: 1px solid #e7eaf2; border-radius: 10px; padding: 16px; margin: 10px 0; }
+        .report-card p { margin: 7px 0; color: #344054; }
+        .report-card select { padding: 8px 10px; border: 1px solid #d5d9e5; border-radius: 7px; font: inherit; }
+        .feature-table { width: 100%; border-collapse: collapse; margin-top: 12px; }
+        .feature-table th, .feature-table td { border-bottom: 1px solid #e7eaf2; padding: 10px; text-align: left; }
+        .feature-table th { color: #475467; background: #f5f6fb; }
 
         .btn-add-user {
             padding: 12px 25px;
@@ -380,6 +418,11 @@
 
         .message.show {
             display: block;
+        }
+
+        button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible {
+            outline: 3px solid #263d9b;
+            outline-offset: 2px;
         }
 
         .pagination {
@@ -760,6 +803,11 @@
             </div>
         </div>
 
+        <div class="admin-tools">
+            <button class="admin-tool-btn" onclick="reviewTransactionReports()">📋 Review Transaction Reports</button>
+            <button class="admin-tool-btn" onclick="openCustomerExport()">⬇ Download Customer List</button>
+        </div>
+
         <div class="search-section">
             <div class="search-box">
                 <input type="text" id="searchInput" placeholder="Search by username...">
@@ -881,6 +929,16 @@
         <div class="confirm-buttons">
             <button class="btn-confirm btn-confirm-no" onclick="closeDeleteConfirm()">Cancel</button>
             <button class="btn-confirm btn-confirm-yes" onclick="deleteUser()">Delete</button>
+        </div>
+    </div>
+</div>
+
+<div id="adminFeatureModal" class="modal admin-feature-modal">
+    <div class="modal-content">
+        <div class="modal-header" id="adminFeatureTitle">Admin tools</div>
+        <div id="adminFeatureBody"></div>
+        <div class="modal-buttons" style="margin-top:18px">
+            <button class="btn-modal btn-close-modal" onclick="closeAdminFeatureModal()">Close</button>
         </div>
     </div>
 </div>
@@ -1036,6 +1094,8 @@
                 <td>
                     <div class="action-buttons">
                         <button class="btn-action btn-view" onclick="viewUser(${user.id})">👁️ View</button>
+                        <button class="btn-action btn-transactions" onclick="viewCustomerTransactions(${user.id})">View Transactions</button>
+                        <button class="btn-action ${user.frozen ? 'btn-unfreeze' : 'btn-freeze'}" title="${user.frozen ? 'Unfreeze account' : 'Freeze account'}" onclick="toggleAccountFreeze(${user.id}, ${!user.frozen})">${user.frozen ? 'Unfreeze Account' : 'Freeze Account'}</button>
                         <button class="btn-action btn-delete" onclick="confirmDeleteUser(${user.id}, '${user.name}')">🗑️ Delete</button>
                     </div>
                 </td>
@@ -1139,6 +1199,176 @@
         setTimeout(() => {
             messageEl.classList.remove('show');
         }, 3000);
+    }
+
+    function escapeAdminHtml(value) {
+        return String(value ?? '').replace(/[&<>"']/g, (character) => ({
+            '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+        })[character]);
+    }
+
+    function openAdminFeatureModal(title, content) {
+        document.getElementById('adminFeatureTitle').textContent = title;
+        document.getElementById('adminFeatureBody').innerHTML = content;
+        document.getElementById('adminFeatureModal').classList.add('show');
+    }
+
+    function closeAdminFeatureModal() {
+        document.getElementById('adminFeatureModal').classList.remove('show');
+    }
+
+    async function reviewTransactionReports() {
+        openAdminFeatureModal('Transaction Reports', '<p>Loading customer reports…</p>');
+        try {
+            const response = await fetch(`${API_URL}/reports`);
+            if (!response.ok) throw new Error('Could not load transaction reports.');
+            const reports = await response.json();
+            if (!reports.length) {
+                openAdminFeatureModal('Transaction Reports', '<p>No customer transaction reports have been submitted.</p>');
+                return;
+            }
+
+            const reportCards = await Promise.all(reports.map(async (report) => {
+                const customer = allUsers.find((user) => Number(user.id) === Number(report.userId));
+                let transactionText = `Transaction #${report.transactionId}`;
+                try {
+                    const transactionResponse = await fetch(`${API_URL}/passbook/${report.userId}`);
+                    if (transactionResponse.ok) {
+                        const transactions = await transactionResponse.json();
+                        const transaction = transactions.find((item) => Number(item.id) === Number(report.transactionId));
+                        if (transaction) {
+                            transactionText = `#${transaction.id} · ${transaction.description} · ₹${Number(transaction.amount).toFixed(2)} · ${new Date(transaction.date).toLocaleString()}`;
+                        }
+                    }
+                } catch (error) {
+                    console.warn('Could not load reported transaction details', error);
+                }
+                const status = ['OPEN', 'UNDER_REVIEW', 'RESOLVED'].includes(report.status) ? report.status : 'OPEN';
+                return `<div class="report-card">
+                    <p><strong>Report VBS-R${report.id}</strong> · ${escapeAdminHtml(report.createdAt ? new Date(report.createdAt).toLocaleString() : '')}</p>
+                    <p><strong>Customer:</strong> ${escapeAdminHtml(customer ? `${customer.username} (ID: ${customer.id})` : `ID: ${report.userId}`)}</p>
+                    <p><strong>Transaction:</strong> ${escapeAdminHtml(transactionText)}</p>
+                    <p><strong>Customer reason:</strong> ${escapeAdminHtml(report.reason)}</p>
+                    <label><strong>Status:</strong>
+                        <select onchange="updateTransactionReportStatus(${report.id}, this.value)">
+                            <option value="OPEN" ${status === 'OPEN' ? 'selected' : ''}>Open</option>
+                            <option value="UNDER_REVIEW" ${status === 'UNDER_REVIEW' ? 'selected' : ''}>Under Review</option>
+                            <option value="RESOLVED" ${status === 'RESOLVED' ? 'selected' : ''}>Resolved</option>
+                        </select>
+                    </label>
+                </div>`;
+            }));
+            openAdminFeatureModal('Transaction Reports', reportCards.join(''));
+        } catch (error) {
+            openAdminFeatureModal('Transaction Reports', `<p>${escapeAdminHtml(error.message)}</p>`);
+        }
+    }
+
+    async function updateTransactionReportStatus(reportId, status) {
+        try {
+            const response = await fetch(`${API_URL}/reports/${reportId}/status`, {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ status, adminId: Number(userId) })
+            });
+            const message = await response.text();
+            if (!response.ok) throw new Error(message || 'Could not update report status.');
+            showMessage('adminMessage', message || 'Report status updated.', 'success');
+            reviewTransactionReports();
+        } catch (error) {
+            showMessage('adminMessage', error.message || 'Could not update report status.', 'error');
+        }
+    }
+
+    async function viewCustomerTransactions(customerId) {
+        const customer = allUsers.find((user) => Number(user.id) === Number(customerId));
+        openAdminFeatureModal(`Transactions · ${customer ? escapeAdminHtml(customer.username) : `Customer ${customerId}`}`, '<p>Loading transactions…</p>');
+        try {
+            const response = await fetch(`${API_URL}/passbook/${customerId}`);
+            if (!response.ok) throw new Error('Could not load customer transactions.');
+            const transactions = await response.json();
+            if (!transactions.length) {
+                openAdminFeatureModal('Customer Transactions', '<p>This customer has no transactions.</p>');
+                return;
+            }
+            const rows = transactions.slice().reverse().map((transaction) => `<tr>
+                <td>#${escapeAdminHtml(transaction.id)}</td>
+                <td>${escapeAdminHtml(transaction.description)}</td>
+                <td>${escapeAdminHtml(transaction.date ? new Date(transaction.date).toLocaleString() : '')}</td>
+                <td>₹${Number(transaction.amount || 0).toFixed(2)}</td>
+                <td>₹${Number(transaction.currBalance || 0).toFixed(2)}</td>
+            </tr>`).join('');
+            openAdminFeatureModal(`Transactions · ${customer ? escapeAdminHtml(customer.username) : `Customer ${customerId}`}`, `<div style="overflow:auto"><table class="feature-table"><thead><tr><th>ID</th><th>Description</th><th>Date</th><th>Amount</th><th>Balance</th></tr></thead><tbody>${rows}</tbody></table></div>`);
+        } catch (error) {
+            openAdminFeatureModal('Customer Transactions', `<p>${escapeAdminHtml(error.message)}</p>`);
+        }
+    }
+
+    async function toggleAccountFreeze(customerId, freezeAccount) {
+        const customer = allUsers.find((user) => Number(user.id) === Number(customerId));
+        if (!customer) return;
+        const action = freezeAccount ? 'freeze' : 'unfreeze';
+        if (!confirm(`${freezeAccount ? 'Freeze' : 'Unfreeze'} ${customer.username}'s account?`)) return;
+        try {
+            const response = await fetch(`${API_URL}/users/${customerId}/freeze`, {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ frozen: freezeAccount, adminId: Number(userId) })
+            });
+            const message = await response.text();
+            if (!response.ok || !message.toLowerCase().includes(action === 'freeze' ? 'frozen' : 'unfrozen')) {
+                throw new Error(message || 'Could not update account status.');
+            }
+            showMessage('adminMessage', `${customer.username}: ${message}.`, 'success');
+            await loadAllUsers(currentSortBy, currentSortOrder);
+        } catch (error) {
+            showMessage('adminMessage', error.message || 'Could not update account status.', 'error');
+        }
+    }
+
+    function openCustomerExport() {
+        openAdminFeatureModal('Download Customer List', `
+            <p>Choose the file format for the customer list.</p>
+            <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:16px">
+                <button class="admin-tool-btn" onclick="downloadCustomerCsv()">Download CSV</button>
+                <button class="admin-tool-btn" onclick="downloadCustomerPdf()">Save as PDF</button>
+            </div>
+            <p style="font-size:13px;color:#667085;margin-top:12px">For PDF, choose “Save as PDF” in the print dialog.</p>`);
+    }
+
+    function customerExportRows() {
+        return allUsers.map((user) => [user.id, user.name, user.username, user.email, user.role, Number(user.balance || 0).toFixed(2), user.frozen ? 'Frozen' : 'Active']);
+    }
+
+    function downloadCustomerCsv() {
+        const headers = ['ID', 'Name', 'Username', 'Email', 'Role', 'Balance (INR)', 'Account Status'];
+        const csvCell = (value) => `"${String(value ?? '').replace(/"/g, '""')}"`;
+        const csv = [headers, ...customerExportRows()].map((row) => row.map(csvCell).join(',')).join('\r\n');
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8' }));
+        link.download = `VBS_customers_${new Date().toISOString().slice(0, 10)}.csv`;
+        document.body.appendChild(link);
+        link.click();
+        URL.revokeObjectURL(link.href);
+        link.remove();
+        closeAdminFeatureModal();
+        showMessage('adminMessage', 'Customer list downloaded as CSV.', 'success');
+    }
+
+    function downloadCustomerPdf() {
+        const printWindow = window.open('', '_blank');
+        if (!printWindow) {
+            showMessage('adminMessage', 'Allow pop-ups to create the PDF.', 'error');
+            return;
+        }
+        const rows = customerExportRows().map((row) => `<tr>${row.map((value) => `<td>${escapeAdminHtml(value)}</td>`).join('')}</tr>`).join('');
+        printWindow.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>VBS Customer List</title>
+            <style>body{font:12px Arial,sans-serif;color:#202b3c;padding:24px}h1{color:#5149a3}table{width:100%;border-collapse:collapse}th,td{border:1px solid #d9deea;padding:7px;text-align:left}th{background:#f0f2fa}@media print{body{padding:0}}</style></head>
+            <body><h1>VBS Customer List</h1><p>Generated ${escapeAdminHtml(new Date().toLocaleString())}</p>
+            <table><thead><tr><th>ID</th><th>Name</th><th>Username</th><th>Email</th><th>Role</th><th>Balance</th><th>Status</th></tr></thead><tbody>${rows}</tbody></table></body></html>`);
+        printWindow.document.close();
+        closeAdminFeatureModal();
+        setTimeout(() => printWindow.print(), 300);
     }
 
   
@@ -1277,6 +1507,7 @@
         const viewModal = document.getElementById('viewUserModal');
         const addModal = document.getElementById('addUserModal');
         const deleteDialog = document.getElementById('deleteConfirmDialog');
+        const featureModal = document.getElementById('adminFeatureModal');
         
         if (e.target === viewModal) {
             viewModal.classList.remove('show');
@@ -1286,6 +1517,9 @@
         }
         if (e.target === deleteDialog) {
             deleteDialog.classList.remove('show');
+        }
+        if (e.target === featureModal) {
+            featureModal.classList.remove('show');
         }
     });
 
@@ -1298,6 +1532,33 @@
                     searchUsers();
                 }
             });
+        }
+    });
+
+    document.addEventListener('keydown', (event) => {
+        const activeElement = document.activeElement;
+        const openModals = document.querySelectorAll('.modal.show, .confirm-dialog.show');
+
+        if (event.key === 'Escape' && openModals.length > 0) {
+            event.preventDefault();
+            openModals.forEach((modal) => modal.classList.remove('show'));
+            const addForm = document.getElementById('addUserForm');
+            if (addForm) addForm.reset();
+            return;
+        }
+
+        if (event.key !== 'Enter' || activeElement.tagName === 'TEXTAREA'
+                || activeElement.tagName === 'BUTTON' || activeElement.tagName === 'SELECT') return;
+
+        if (activeElement.id === 'searchInput') {
+            event.preventDefault();
+            searchUsers();
+            return;
+        }
+
+        if (activeElement.tagName === 'INPUT' && activeElement.form) {
+            event.preventDefault();
+            activeElement.form.requestSubmit();
         }
     });
 </script>
