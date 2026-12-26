@@ -606,6 +606,7 @@
     let userId = null;
     let role = 'customer';
     let cachedTransactions = [];
+    let checkingTransactions = false;
     function getUserIdFromURL() {
         const params = new URLSearchParams(window.location.search);
         userId = params.get('id');
@@ -696,6 +697,7 @@
                     showMessage('dashMessage', 'Withdrawal successful!', 'success');
                     closeWithdrawModal();
                     loadDashboard();
+                    await checkForNewTransactions();
                 } else {
                     showMessage('dashMessage', result || 'Withdrawal failed', 'error');
                 }
@@ -736,6 +738,7 @@
                     showMessage('dashMessage', 'Deposit successful!', 'success');
                     closeDepositModal();
                     loadDashboard();
+                    await checkForNewTransactions();
                 } else {
                     showMessage('dashMessage', result || 'Deposit failed', 'error');
                 }
@@ -774,6 +777,7 @@
                     showMessage('dashMessage', 'Transfer successful!', 'success');
                     closeTransferModal();
                     loadDashboard();
+                    await checkForNewTransactions();
                 } else {
                     showMessage('dashMessage', result || 'Transfer failed', 'error');
                 }
@@ -906,7 +910,8 @@
     }
 
     async function checkForNewTransactions(seedOnly = false) {
-        if (localStorage.getItem(alertPreferenceKey()) !== 'true' || !userId) return;
+        if (localStorage.getItem(alertPreferenceKey()) !== 'true' || !userId || checkingTransactions) return;
+        checkingTransactions = true;
         try {
             const transactions = await getTransactions();
             const newestId = transactions.reduce((max, item) => Math.max(max, Number(item.id) || 0), 0);
@@ -928,9 +933,10 @@
             if (newestId > previousId) localStorage.setItem(lastKey, String(newestId));
         } catch (error) {
             console.warn('Transaction alert check failed', error);
+        } finally {
+            checkingTransactions = false;
         }
     }
-
     function savingsGoalKey() { return `vbsSavingsGoal_${userId}`; }
 
     function openSavingsGoal() {
@@ -1058,7 +1064,7 @@
     validateUserAccess();
     loadDashboard();
     checkForNewTransactions(true);
-    setInterval(checkForNewTransactions, 5000);
+    setInterval(checkForNewTransactions, 1500);
 });
 
 
