@@ -976,7 +976,7 @@
                             body: JSON.stringify({ userId: Number(userId), transactionId, reason })
                         });
                         const result = await response.text();
-                        if (!response.ok) throw new Error(result || 'Report could not be submitted.');
+                        if (!result.startsWith('Report submitted.')) throw new Error(result || 'Report could not be submitted.');
                         closeFeatureModal();
                         showMessage('dashMessage', result || 'Transaction report submitted.', 'success');
                     } catch (error) {

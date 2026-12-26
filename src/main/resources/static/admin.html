@@ -1272,7 +1272,7 @@
                 body: JSON.stringify({ status, adminId: Number(userId) })
             });
             const message = await response.text();
-            if (!response.ok) throw new Error(message || 'Could not update report status.');
+            if (message === 'Report not found.' || message.startsWith('Choose ')) throw new Error(message);
             showMessage('adminMessage', message || 'Report status updated.', 'success');
             reviewTransactionReports();
         } catch (error) {
